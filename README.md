@@ -105,10 +105,11 @@ spec:
   preparing an upgrade to 18.7. PostgreSQL 18.7 includes security fixes and
   migration steps for indexes and incremental backups.
   [PostgreSQL 18.7 release notes](https://www.postgresql.org/docs/release/18.7/)
-- **PostgreSQL 19.0** has a build target. Publishing the full bundle requires
-  PostgreSQL 19 packages for TimescaleDB and Apache AGE and a matching
-  pgvectorscale release asset. Those are currently missing from the configured
-  sources. The 19.0 job can fail independently of the 18.6 and 18.7 jobs.
+- **PostgreSQL 19.0** builds automatically once the Trixie amd64 package
+  indexes list all required extensions and pgvectorscale provides a matching
+  release asset. Until then, the Actions run summary lists the missing packages.
+  A feed read error fails the package check. The full build resolves versions
+  and tests compatibility before publishing the `19.0` and `19` tags.
   [TimescaleDB package feed](https://packagecloud.io/timescale/timescaledb)
   [PGDG package feed](https://apt.postgresql.org/pub/repos/apt/dists/trixie-pgdg/)
   [pgvectorscale releases](https://github.com/timescale/pgvectorscale/releases)
@@ -149,9 +150,11 @@ spec:
   A persistent database needs its installed version's library to remain present
   until `ALTER EXTENSION timescaledb UPDATE` runs. Compatibility is qualified for
   the selected upgrade baseline, not every historical database version.
-- Pushes to `main` and the weekly rebuild (Sun 02:00 UTC) run all three jobs.
+- Pushes to `main` and the weekly rebuild (Sun 02:00 UTC) build 18.6 and 18.7
+  and check package availability for 19.0.
   Manual dispatch defaults to 18.7 and accepts `postgresql_version` to select
-  another release. Each job must pass both parity checks before its aliases move.
+  another release. Selecting 19.0 runs the same package check. Each image must
+  pass both parity checks before its aliases move.
 - **Cosign** resolves the latest stable binary independently of the installer's
   embedded default. The published v4 installer release is used because upstream
   has no floating `v4` tag. GitHub Actions summaries record package and signing

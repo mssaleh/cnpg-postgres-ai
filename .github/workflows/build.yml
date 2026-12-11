@@ -64,13 +64,51 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  pg19-packages:
+    name: Check PostgreSQL 19 packages
+    if: github.ref == 'refs/heads/main' && (!inputs.postgresql_version || inputs.postgresql_version == '19.0')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      available: ${{ steps.packages.outputs.available }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: packages
+        name: Check Trixie packages and pgvectorscale release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIMESCALEDB_VERSION: ${{ inputs.timescaledb_version }}
+          PGVECTORSCALE_VERSION: ${{ inputs.pgvectorscale_version }}
+        run: |
+          set -euo pipefail
+          missing=$(./scripts/missing-packages.sh 19)
+          if [ -z "${missing}" ]; then
+            echo 'available=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'available=false' >> "${GITHUB_OUTPUT}"
+            {
+              echo 'PostgreSQL 19.0 build deferred. These upstream packages are missing for linux/amd64.'
+              echo
+              while IFS= read -r package; do
+                printf -- '- %s\n' "${package}"
+              done <<< "${missing}"
+            } | tee -a "${GITHUB_STEP_SUMMARY}"
+          fi
+
   build:
     name: PostgreSQL ${{ matrix.postgresql }}
-    if: github.ref == 'refs/heads/main'
+    needs: pg19-packages
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+          (inputs.postgresql_version != '19.0' || needs.pg19-packages.outputs.available == 'true') }}
     strategy:
       fail-fast: false
       matrix:
-        postgresql: ${{ fromJSON(inputs.postgresql_version && format('["{0}"]', inputs.postgresql_version) || '["18.6", "18.7", "19.0"]') }}
+        postgresql: >-
+          ${{ fromJSON(inputs.postgresql_version && format('["{0}"]', inputs.postgresql_version) ||
+              (needs.pg19-packages.outputs.available == 'true' && '["18.6", "18.7", "19.0"]') ||
+              '["18.6", "18.7"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
