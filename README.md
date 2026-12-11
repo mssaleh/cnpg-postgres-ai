@@ -45,6 +45,9 @@ The first GHCR package created under a personal account is private by default. I
 The legacy `18-latest` tag follows `18`. The 18.7 build also publishes
 `18-YYYY-MM-DD-<sha>-<run>-<attempt>` and `candidate-<run>-<attempt>` in their
 existing formats. Previously published immutable tags remain valid.
+Manual builds with any extension version or TimescaleDB line override publish
+unique build and candidate tags. Only default extension builds update the
+minor, major, and `18-latest` aliases.
 
 Each release job builds a candidate with an SBOM and provenance. It tests the
 image by digest and verifies anonymous access and the GitHub Actions signature
@@ -119,8 +122,12 @@ spec:
   provides builds for both minor releases. Upgrade TimescaleDB before moving
   an existing PostgreSQL 18.6 database to 18.7.
   [TimescaleDB 2.32.1 release notes](https://github.com/timescale/timescaledb/releases/tag/2.32.1)
-- **pgvector 0.8.7** is required because it fixes an IVFFlat index-build buffer
-  overflow ([upstream changelog](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)).
+- **pgvector 0.8.7** is the minimum because it fixes an IVFFlat index-build
+  buffer overflow. When upgrading to 1.0, review queries that combine an HNSW
+  index with a distance filter. Iterative scans are now enabled by default,
+  and the default IVFFlat probe count is the square root of the list count.
+  [Upstream changelog](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)
+  and [1.0 upgrade notes](https://github.com/pgvector/pgvector#10).
 - **PostGIS 3.7** supports PostgreSQL 18. Its PGDG package brings GEOS 3.15 or
   newer, which enables new functions such as `ST_CoverageEdges`. Raster,
   topology, and SFCGAL remain available as companion extensions. The address
@@ -200,6 +207,9 @@ POSTGRESQL_VERSION=18.7 UPGRADE_FROM_IMAGE=ghcr.io/mssaleh/cnpg-postgres-ai:18-l
 
 To verify a registry candidate without rebuilding, pass `--verify-only <image>`.
 For source checks alone, pass `--check`.
+CI also runs `./scripts/local-ci.sh --scan <public-image@digest>` before
+promotion. The Trivy report in the job log lists HIGH and CRITICAL findings,
+including those without a published fix. Findings are reported for review.
 Use an immutable deployed image as `UPGRADE_FROM_IMAGE`, or pass it as the
 workflow's `upgrade_from_image`, to qualify that upgrade path. By default CI
 tests the previous image of the selected minor release. The first 18.6 release

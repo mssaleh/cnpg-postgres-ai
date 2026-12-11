@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and verify, check sources with --check, or test an image with --verify-only.
+# Build and verify, check sources, scan a public image, or verify an existing image.
 
 set -euo pipefail
 
@@ -8,7 +8,11 @@ cd "${ROOT_DIR}"
 
 VERIFY_ONLY=false
 CHECK_ONLY=false
-if [ "${1:-}" = "--verify-only" ]; then
+if [ "${1:-}" = "--scan" ]; then
+  exec docker run --rm --pull always ghcr.io/aquasecurity/trivy:latest image \
+    --image-src remote --scanners vuln --severity HIGH,CRITICAL --no-progress \
+    "${2:?--scan requires a public registry image reference}"
+elif [ "${1:-}" = "--verify-only" ]; then
   VERIFY_ONLY=true
   shift
   : "${1:?--verify-only requires an image}"
