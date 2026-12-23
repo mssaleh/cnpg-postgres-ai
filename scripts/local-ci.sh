@@ -31,7 +31,7 @@ git diff --cached --check
 for script in scripts/*.sh; do
   bash -n "${script}"
 done
-docker run --rm -v "${ROOT_DIR}:/repo:ro" -w /repo --entrypoint sh \
+docker run --rm --pull always -v "${ROOT_DIR}:/repo:ro" -w /repo --entrypoint sh \
   rhysd/actionlint:latest -c 'set -eu; actionlint; shellcheck scripts/*.sh'
 
 if "${CHECK_ONLY}"; then

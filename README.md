@@ -15,9 +15,12 @@ CloudNativePG (CNPG) manages PostgreSQL as UID 26 and provides its own backup
 and failover. Each build layers five extensions on the official CNPG
 `ghcr.io/cloudnative-pg/postgresql:<version>-system-trixie` image.
 
-CNPG deprecates the `system` image flavor. This image retains its bundled Barman
-Cloud binaries; moving to `standard` requires configuring a backup plugin or
-another supported backup solution ([upstream image documentation](https://github.com/cloudnative-pg/postgres-containers#image-types)).
+The `system` flavor bundles the Barman Cloud binaries that CNPG's native object
+store backups need. CNPG 1.31 is the last operator release with native support.
+[Migrate those clusters to the Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/docs/migration/)
+before upgrading the operator to 1.32. CNPG deprecates `system` images and will
+remove them once native support ends
+([upstream image documentation](https://github.com/cloudnative-pg/postgres-containers#image-types)).
 
 Suitable for: AI-agent platforms (long-term memory backed by pgvector + DiskANN), knowledge-graph workloads (AGE), geospatial + time-series (PostGIS + TimescaleDB) — typically all five together in modern data products.
 
@@ -31,7 +34,8 @@ Published to GHCR after verification:
 Configure the mirror with GitHub repository variables `HARBOR_REGISTRY` and
 `HARBOR_PROJECT`, plus repository secrets `HARBOR_USERNAME` and
 `HARBOR_PASSWORD`. The registry target is never hardcoded in the repository.
-The mirror is best effort; GHCR is the required publish target.
+The mirror is best effort and stops after 10 minutes; GHCR is the required
+publish target.
 
 The first GHCR package created under a personal account is private by default. If CI says the image was pushed but is not anonymously readable, open the package settings and change visibility to Public once.
 
@@ -56,6 +60,14 @@ within the workflow, including reruns. For production, use the build tag and
 digest from the successful job summary in `Cluster.spec.imageName`. The digest
 pins the image content and the tag lets CNPG detect the PostgreSQL major.
 [CloudNativePG image requirements](https://cloudnative-pg.io/docs/current/container_images/)
+
+Verify the signature of a tag or digest with Cosign:
+
+```sh
+cosign verify ghcr.io/mssaleh/cnpg-postgres-ai:18.7 \
+  --certificate-identity https://github.com/mssaleh/cnpg-postgres-ai/.github/workflows/build.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
 
 ## Usage in CloudNativePG
 
@@ -103,7 +115,9 @@ spec:
   revisions from the PGDG archive where needed.
 - **PostgreSQL 18.6** is available for workloads that require it and for
   preparing an upgrade to 18.7. PostgreSQL 18.7 includes security fixes and
-  migration steps for indexes and incremental backups.
+  migration steps for indexes and incremental backups. Extension packages built
+  since 18.7 require it, so 18.6 builds stay on pgvector 0.8.7 and TimescaleDB
+  2.32.1 and do not receive later extension fixes.
   [PostgreSQL 18.7 release notes](https://www.postgresql.org/docs/release/18.7/)
 - **PostgreSQL 19.0** builds automatically once the Trixie amd64 package
   indexes list all required extensions and pgvectorscale provides a matching
@@ -124,9 +138,10 @@ spec:
   an existing PostgreSQL 18.6 database to 18.7.
   [TimescaleDB 2.32.1 release notes](https://github.com/timescale/timescaledb/releases/tag/2.32.1)
 - **pgvector 0.8.7** is the minimum because it fixes an IVFFlat index-build
-  buffer overflow. When upgrading to 1.0, review queries that combine an HNSW
-  index with a distance filter. Iterative scans are now enabled by default,
-  and the default IVFFlat probe count is the square root of the list count.
+  buffer overflow. 18.7 builds install 1.0, which enables iterative HNSW scans
+  by default and sets the default IVFFlat probe count to the square root of the
+  list count. Before upgrading from 0.8, review queries that combine an HNSW
+  index with a distance filter.
   [Upstream changelog](https://github.com/pgvector/pgvector/blob/master/CHANGELOG.md)
   and [1.0 upgrade notes](https://github.com/pgvector/pgvector#10).
 - **PostGIS 3.7** supports PostgreSQL 18. Its PGDG package brings GEOS 3.15 or
@@ -151,7 +166,8 @@ spec:
   until `ALTER EXTENSION timescaledb UPDATE` runs. Compatibility is qualified for
   the selected upgrade baseline, not every historical database version.
 - Pushes to `main` and the weekly rebuild (Sun 02:00 UTC) build 18.6 and 18.7
-  and check package availability for 19.0.
+  and check package availability for 19.0. GitHub disables the schedule after
+  60 days without repository activity; `gh workflow enable build.yml` restores it.
   Manual dispatch defaults to 18.7 and accepts `postgresql_version` to select
   another release. Selecting 19.0 runs the same package check. Each image must
   pass both parity checks before its aliases move.
@@ -215,10 +231,10 @@ promotion. The Trivy report in the job log lists HIGH and CRITICAL findings,
 including those without a published fix. Findings are reported for review.
 Use an immutable deployed image as `UPGRADE_FROM_IMAGE`, or pass it as the
 workflow's `upgrade_from_image`, to qualify that upgrade path. By default CI
-tests the previous image of the selected minor release. The first 18.6 release
-uses a published 18.6 build and the first 18.7 release uses `18-latest`. The
-first 19.0 release verifies restart with persistent data using the candidate
-itself. PostgreSQL major upgrades require their own migration and qualification.
+tests the previous image of the selected minor release. The first release of a
+minor and builds with extension overrides verify restart with persistent data
+using the candidate itself. PostgreSQL major upgrades require their own migration
+and qualification.
 
 ## Upgrading a persistent CNPG database
 
@@ -285,4 +301,14 @@ With AGE preloaded, the `LOAD 'age'` line isn't needed. Keep `search_path` in `p
 
 ## License
 
-Apache 2.0
+The files in this repository are licensed under Apache 2.0. The image contains
+software under its own licenses:
+
+- PostgreSQL, pgvector, and pgvectorscale: PostgreSQL License
+- PostGIS: GPL-2.0-or-later
+- Apache AGE: Apache 2.0
+- TimescaleDB Community Edition: Apache 2.0 and the
+  [Timescale License](https://github.com/timescale/timescaledb/blob/main/tsl/LICENSE-TIMESCALE),
+  which restricts offering it as a database service
+
+Debian packages keep their licenses in `/usr/share/doc/<package>/copyright`.

@@ -40,7 +40,7 @@ on:
         required: false
         default: ""
       upgrade_from_image:
-        description: "Upgrade baseline image (blank = previous release for this line)"
+        description: "Upgrade baseline image (blank = previous release, or none with extension overrides)"
         required: false
         default: ""
   # Sunday 02:00 UTC = Sunday 06:00 Asia/Dubai.
@@ -140,7 +140,8 @@ jobs:
           set -euo pipefail
           image="${GHCR_REGISTRY}/${IMAGE_NAME}"
           image_base="${IMAGE_NAME##*/}"
-          date=$(date -u +'%Y-%m-%d')
+          created=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+          date="${created%T*}"
           candidate="${image}:candidate-${POSTGRESQL_VERSION}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           immutable_tags="${POSTGRESQL_VERSION}-${date//-/}-build-${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           rolling_tags="${POSTGRESQL_VERSION}"
@@ -163,6 +164,7 @@ jobs:
           fi
           {
             echo "image=${image}"
+            echo "created=${created}"
             echo "candidate=${candidate}"
             echo "immutable_tags=${immutable_tags}"
             echo "rolling_tags=${rolling_tags}"
@@ -182,12 +184,13 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.candidate }}
           labels: |
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ env.POSTGRESQL_VERSION }}
           annotations: |
             index,manifest:org.opencontainers.image.description=CloudNativePG-compatible PostgreSQL ${{ env.POSTGRESQL_VERSION }} with pgvector, pgvectorscale, PostGIS, TimescaleDB, and Apache AGE.
             index,manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            index,manifest:org.opencontainers.image.licenses=Apache-2.0
+            index,manifest:org.opencontainers.image.licenses=Apache-2.0 AND PostgreSQL AND GPL-2.0-or-later AND LicenseRef-Timescale
             index,manifest:org.opencontainers.image.version=${{ env.POSTGRESQL_VERSION }}
           build-args: |
             CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
@@ -208,27 +211,24 @@ jobs:
           IMAGE: ${{ steps.meta.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
           UPGRADE_FROM_IMAGE: ${{ inputs.upgrade_from_image }}
+          ROLLING_TAGS: ${{ steps.meta.outputs.rolling_tags }}
         run: |
           set -euo pipefail
           candidate="${IMAGE}@${DIGEST}"
           baseline="${UPGRADE_FROM_IMAGE}"
-          if [ -z "${baseline}" ]; then
+          # Extension overrides can be older than the release and move no alias.
+          if [ -z "${baseline}" ] && [ -n "${ROLLING_TAGS}" ]; then
             previous="${IMAGE}:${POSTGRESQL_VERSION}"
             if result=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${previous}" 2>&1); then
               baseline="${IMAGE}@${result}"
-            elif [[ "${result}" == *': not found' ]]; then
-              case "${POSTGRESQL_VERSION}" in
-                18.6) baseline="${IMAGE}:18-2026-11-01-8693b7c-41288901922-1" ;;
-                18.7) baseline="${IMAGE}:18-latest" ;;
-                19.0)
-                  echo "First release of PostgreSQL ${POSTGRESQL_VERSION}; verifying restart with persistent data"
-                  baseline="${candidate}"
-                  ;;
-              esac
-            else
+            elif [[ "${result}" != *': not found' ]]; then
               printf '%s\n' "${result}" >&2
               exit 1
             fi
+          fi
+          if [ -z "${baseline}" ]; then
+            echo "No upgrade baseline; verifying restart with persistent data"
+            baseline="${candidate}"
           fi
           echo "Persistent parity baseline: ${baseline}"
           UPGRADE_FROM_IMAGE="${baseline}" ./scripts/local-ci.sh --verify-only "${candidate}"
@@ -322,6 +322,8 @@ jobs:
         name: Mirror and sign Harbor image (best effort)
         if: env.HARBOR_REGISTRY != ''
         continue-on-error: true
+        # A stalled registry copy otherwise runs until the job timeout cancels the release.
+        timeout-minutes: 10
         env:
           IMAGE: ${{ steps.meta.outputs.image }}@${{ steps.candidate.outputs.digest }}
           DIGEST: ${{ steps.candidate.outputs.digest }}

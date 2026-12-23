@@ -38,10 +38,18 @@ ARG CNPG_BASE_TAG=${POSTGRESQL_VERSION}-system-trixie
 FROM ghcr.io/cloudnative-pg/postgresql:${CNPG_BASE_TAG}
 
 ARG POSTGRESQL_VERSION
+ARG CNPG_BASE_TAG
+# Replace every label inherited from the base image. Provenance records the
+# resolved base digest.
+LABEL org.opencontainers.image.base.name="ghcr.io/cloudnative-pg/postgresql:${CNPG_BASE_TAG}"
+LABEL org.opencontainers.image.base.digest=""
 LABEL org.opencontainers.image.title="cnpg-postgres-ai"
 LABEL org.opencontainers.image.description="CloudNativePG-compatible PostgreSQL ${POSTGRESQL_VERSION} with pgvector, pgvectorscale, PostGIS, TimescaleDB (Community Edition), and Apache AGE."
 LABEL org.opencontainers.image.source="https://github.com/mssaleh/cnpg-postgres-ai"
-LABEL org.opencontainers.image.licenses="Apache-2.0"
+LABEL org.opencontainers.image.url="https://github.com/mssaleh/cnpg-postgres-ai"
+LABEL org.opencontainers.image.documentation="https://github.com/mssaleh/cnpg-postgres-ai#readme"
+LABEL org.opencontainers.image.licenses="Apache-2.0 AND PostgreSQL AND GPL-2.0-or-later AND LicenseRef-Timescale"
+LABEL org.opencontainers.image.authors="mssaleh"
 LABEL org.opencontainers.image.vendor="mssaleh"
 
 USER root
